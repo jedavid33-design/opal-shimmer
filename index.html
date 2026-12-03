@@ -167,6 +167,19 @@
       .saved-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;box-shadow:var(--shadow)}
       .saved-card h4{margin:0;font-size:1.05rem}
       .saved-card p{margin:4px 0 0;color:var(--ink2);font-size:.92rem}
+      /* ---------- save section + bulk paste ---------- */
+      .btn.save-btn{background:var(--teal);border-color:var(--teal);color:#fff;font-size:1.15rem;min-height:60px;margin-top:12px}
+      .save-status{margin:10px 0 0;font-weight:700;background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+      .save-status:empty{display:none}
+      .paste-box{margin-top:22px;border:1.5px solid var(--line);border-radius:14px;padding:16px;background:var(--surface2)}
+      .paste-box .hint{color:var(--ink2);font-size:.95rem;margin:6px 0 12px}
+      .paste-area{width:100%;min-height:190px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:16px;line-height:1.5;padding:12px 14px;border-radius:12px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);resize:vertical}
+      .paste-report{margin-top:12px;border-radius:12px;padding:12px 16px;font-size:.97rem}
+      .paste-report.ok{background:var(--teal-soft);color:var(--teal-dark)}
+      .paste-report.warn,.paste-report.bad{background:var(--amber-soft);color:var(--ink)}
+      .paste-report.bad{border:1.5px solid var(--amber)}
+      .paste-report ul{margin:8px 0 0;padding-left:20px}
+      .paste-report li{margin:4px 0}
 
       /* ---------- timer ---------- */
       .timer-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px;margin-bottom:22px}
@@ -332,7 +345,7 @@
 
       <section class="block" id="symbol-entry">
         <h2>Type in a section, symbol by symbol ⌨</h2>
-        <p class="lede">No more lining up grids over photos. Uncover a section, then type its symbols in here — left to right, top to bottom, exactly the way they sit on the canvas. Pick a symbol and tap it once for every cell that holds it; the ringed cell is always the next one to fill. The count builds itself as you go, biggest colour first.</p>
+        <p class="lede">No more lining up grids over photos. Uncover a section, then type its symbols in here — left to right, top to bottom, exactly the way they sit on the canvas. Pick a symbol and tap it once for every cell that holds it; the ringed cell is always the next one to fill. The count builds itself as you go, biggest colour first. Or skip the tapping: paste in a whole grid that ChatGPT transcribed from your photo. Either way, tap <strong>Save section</strong> and the grid is kept on this device — partially filled is fine — ready to reopen, check and finish later.</p>
 
         <div class="panel entry-panel">
           <div class="entry-top">
@@ -364,8 +377,20 @@
                 <button class="btn" id="undoBtn" type="button">↩ Undo last tap</button>
                 <button class="btn" id="clearBtn" type="button">Clear this section</button>
               </div>
+              <button class="btn save-btn" id="saveSectionBtn" type="button">💾 Save section</button>
+              <p class="save-status" id="saveStatus" aria-live="polite"></p>
               <p class="progress-line" id="entryProgress" aria-live="polite"></p>
             </div>
+          </div>
+
+          <div class="paste-box">
+            <p class="step-label">Or paste the whole grid at once — ChatGPT's transcription</p>
+            <p class="hint">Send ChatGPT a photo of the uncovered section and ask for the symbols as plain text: one row per line, symbols separated by spaces. Paste that text here and it lands in the grid below, cell for cell — checked against this section's size and your saved legend first. Anything missing, extra or unrecognized is flagged, never guessed: those cells stay empty for you to tap in yourself. No photo is analysed here — the text is all that comes in.</p>
+            <p style="margin:0 0 8px;font-weight:700" id="pasteMeta"></p>
+            <label for="pasteArea" style="font-weight:700;display:block;margin-bottom:6px">Paste the grid text here</label>
+            <textarea class="paste-area" id="pasteArea" spellcheck="false" autocapitalize="characters" placeholder="U U P B 1 1 P U …&#10;one row per line, a space between symbols"></textarea>
+            <button class="btn primary" id="pasteLoadBtn" type="button" style="margin-top:12px;font-size:1.12rem;min-height:60px">Load pasted grid into the editor</button>
+            <div class="paste-report" id="pasteReport" style="display:none" aria-live="polite"></div>
           </div>
 
           <p class="step-label" style="margin-top:22px">3 · Your section grid — it fills in as you tap</p>
@@ -380,7 +405,7 @@
 
         <div id="savedWrap" style="display:none">
           <h3 style="font-family:Newsreader,serif;font-size:1.3rem;margin:22px 0 4px">Counts you've typed in</h3>
-          <p style="color:var(--ink2);margin:0">One card per section you've started typing in this visit — they update themselves as you tap. Pick another section above to start the next one.</p>
+          <p style="color:var(--ink2);margin:0">One card per section you've typed or pasted in. Saved grids live on this device, so they survive closing the page — pick a section in the picker above to reopen it, keep editing, or check it before painting.</p>
           <div class="saved-list" id="savedList"></div>
         </div>
       </section>
@@ -801,6 +826,7 @@
           undoStack.push({ i: i, prev: cells[i] });
           cells[i] = newVal;
           disarmClear();
+          touchGridSave();
         }
         paintCell(i);
         setCursor(firstEmptyFrom(cells, cells[i] === null ? i : i + 1));
@@ -830,6 +856,7 @@
         undoBtn.disabled = undoStack.length === 0;
         disarmClear();
         renderTally();
+        touchGridSave();
       });
       function disarmClear(){
         clearArmed = false;
@@ -852,6 +879,7 @@
         setCursor(0);
         undoBtn.disabled = false;
         renderTally();
+        touchGridSave();
       });
       // Keyboard typing: press a symbol key to fill the next cell with it.
       document.addEventListener('keydown', function(e){
@@ -883,15 +911,23 @@
             (Math.floor(cursor / b.w) + 1) + ', column ' + (cursor % b.w + 1) + ' — the ringed cell.';
         }
       }
-      function currentTally(){
+      function tallyForCells(cells){
         var tally = {};
-        getEntry(curBlock).cells.forEach(function(v){
+        var filled = 0;
+        cells.forEach(function(v){
           if(v === null) return;
+          filled += 1;
           var L = legendRgb[v];
           if(!tally[L.sym]) tally[L.sym] = { sym: L.sym, dmc: L.dmc, hex: L.hex, count: 0 };
           tally[L.sym].count += 1;
         });
-        return Object.keys(tally).map(function(k){ return tally[k]; }).sort(function(a, b){ return b.count - a.count; });
+        return {
+          counts: Object.keys(tally).map(function(k){ return tally[k]; }).sort(function(a, b){ return b.count - a.count; }),
+          filled: filled
+        };
+      }
+      function currentTally(){
+        return tallyForCells(getEntry(curBlock).cells).counts;
       }
       function renderTally(){
         var b = blocks[curBlock];
@@ -939,7 +975,8 @@
           card.innerHTML = '<h4>' + s.name + ' — ' + s.filled + ' of ' + s.total + ' cells typed in</h4><p>' +
             s.cols + ' × ' + s.rows + ' grid · ' + s.counts.length + ' colour' + (s.counts.length === 1 ? '' : 's') +
             (s.filled === s.total ? ' · totals check ✓' : ' · ' + (s.total - s.filled) + ' cells still to fill') +
-            '</p><p><strong>Most needed:</strong> ' + (top || 'nothing typed yet') + '</p>';
+            '</p><p><strong>Most needed:</strong> ' + (top || 'nothing typed yet') + '</p>' +
+            (savedMeta[k] ? '<p>💾 Saved on this device · ' + fmtSavedAt(savedMeta[k].at) + ' — pick this section in the picker above to reopen, edit or check it.</p>' : '');
           list.appendChild(card);
         });
       }
@@ -972,6 +1009,11 @@
         cursor = firstEmptyFrom(getEntry(idx).cells, 0);
         renderGrid();
         renderTally();
+        updateSaveStatus();
+        updatePasteMeta();
+        var prEl = document.getElementById('pasteReport');
+        if(prEl) prEl.style.display = 'none';
+        disarmPaste();
       }
       entrySelect.addEventListener('change', function(){
         var idx = parseInt(entrySelect.value, 10);
@@ -986,8 +1028,220 @@
         if(idx >= 0 && idx !== curBlock) syncEntryFromBlock(idx);
       }, 600);
 
+      // ================= SAVE SECTION + GRID PERSISTENCE =================
+      // Manual entry and bulk paste write into the same entryState grids.
+      // Every change is written to this device's local storage (the same
+      // mechanism the timer uses), so a saved — or even just started —
+      // section survives closing the page and can be reopened, edited and
+      // checked later. Saving never marks a section done and never
+      // touches the timer.
+      var GRID_STORE_KEY = 'opal-shimmer-grids-v1';
+      var savedMeta = {}; // block index -> { at: ms timestamp, filled: n }
+      function fmtSavedAt(ms){
+        var d = new Date(ms);
+        return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ', ' +
+          d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+      }
+      function persistGrids(){
+        try {
+          var data = { v: 1, grids: {}, meta: savedMeta };
+          Object.keys(entryState).forEach(function(k){
+            var cells = entryState[k].cells;
+            var has = cells.some(function(v){ return v !== null; });
+            if(has || savedMeta[k]) data.grids[k] = cells;
+          });
+          localStorage.setItem(GRID_STORE_KEY, JSON.stringify(data));
+        } catch (e) { /* storage unavailable — grids live in memory for this visit */ }
+      }
+      function restoreGrids(){
+        var raw = null;
+        try { raw = localStorage.getItem(GRID_STORE_KEY); } catch (e) { raw = null; }
+        if(!raw) return;
+        try {
+          var data = JSON.parse(raw);
+          if(!data || typeof data !== 'object') return;
+          if(data.meta && typeof data.meta === 'object'){
+            Object.keys(data.meta).forEach(function(k){
+              var idx = parseInt(k, 10);
+              var m = data.meta[k];
+              if(idx >= 0 && idx < blocks.length && m && typeof m.at === 'number' && isFinite(m.at) && m.at > 0){
+                savedMeta[idx] = { at: m.at, filled: (typeof m.filled === 'number' && isFinite(m.filled) && m.filled >= 0) ? Math.floor(m.filled) : 0 };
+              }
+            });
+          }
+          if(data.grids && typeof data.grids === 'object'){
+            Object.keys(data.grids).forEach(function(k){
+              var idx = parseInt(k, 10);
+              if(!(idx >= 0 && idx < blocks.length)) return;
+              var arr = data.grids[k];
+              if(!Array.isArray(arr) || arr.length !== blocks[idx].count) return;
+              var ok = arr.every(function(v){ return v === null || (typeof v === 'number' && isFinite(v) && v >= 0 && v < legend.length); });
+              if(!ok) return;
+              entryState[idx] = { cells: arr.slice() };
+            });
+          }
+        } catch (e) { /* a corrupt save is ignored — entry starts fresh */ }
+      }
+      function rebuildCountsStore(){
+        // Painting mode reads countsStore, so restored sections must land
+        // there too — otherwise a reopened saved grid couldn't be painted.
+        Object.keys(entryState).forEach(function(k){
+          var idx = parseInt(k, 10);
+          var b = blocks[idx];
+          var t = tallyForCells(entryState[idx].cells);
+          if(t.filled > 0){
+            countsStore[idx] = { counts: t.counts, total: b.count, filled: t.filled, cols: b.w, rows: b.h, name: b.name };
+          }
+        });
+      }
+      function updateSaveStatus(){
+        var el = document.getElementById('saveStatus');
+        if(!el) return;
+        var b = blocks[curBlock];
+        var meta = savedMeta[curBlock];
+        var filled = filledCount(getEntry(curBlock).cells);
+        if(meta){
+          el.textContent = '💾 ' + b.name + ' is saved on this device — ' + meta.filled + ' of ' + b.count + ' cells, saved ' + fmtSavedAt(meta.at) + '. Reopen it any time from the section picker above; saving never marks it done or starts the timer.';
+        } else if(filled > 0){
+          el.textContent = b.name + ' has ' + filled + ' cells filled and kept on this device as you go — tap Save section to stamp it saved.';
+        } else {
+          el.textContent = 'Nothing saved for ' + b.name + ' yet — fill some cells (or paste a grid below), then tap Save section.';
+        }
+      }
+      function touchGridSave(){
+        savedMeta[curBlock] = { at: Date.now(), filled: filledCount(getEntry(curBlock).cells) };
+        persistGrids();
+        updateSaveStatus();
+      }
+      document.getElementById('saveSectionBtn').addEventListener('click', function(){
+        var b = blocks[curBlock];
+        var filled = filledCount(getEntry(curBlock).cells);
+        savedMeta[curBlock] = { at: Date.now(), filled: filled };
+        persistGrids();
+        document.getElementById('saveStatus').textContent =
+          '✓ ' + b.name + ' saved — ' + filled + ' of ' + b.count + ' cells kept exactly where you put them. ' +
+          'It is not marked done, and the timer was not started. Close the page and come back: it will still be here, ready to reopen, edit and check.';
+        renderSaved();
+      });
+      window.addEventListener('pagehide', persistGrids);
+      document.addEventListener('visibilitychange', function(){
+        if(document.visibilityState === 'hidden') persistGrids();
+      });
+
+      // ================= BULK GRID PASTE =================
+      // ChatGPT transcribes the photo; Shimmer only takes the text. The
+      // paste is validated against the selected section's dimensions and
+      // the saved DMC legend: missing rows, short/long rows, extra rows
+      // and unrecognized symbols are all flagged in a report — never
+      // silently guessed. Valid symbols land in the same editable grid
+      // manual entry uses, so any cell can be corrected by tapping it.
+      var pasteArea = document.getElementById('pasteArea');
+      var pasteLoadBtn = document.getElementById('pasteLoadBtn');
+      var pasteReport = document.getElementById('pasteReport');
+      var pasteMetaEl = document.getElementById('pasteMeta');
+      var pasteArmed = false, pasteArmTimer = null;
+      var symLookup = {};
+      legendRgb.forEach(function(L, li){ symLookup[L.sym.toUpperCase()] = li; });
+      function updatePasteMeta(){
+        if(!pasteMetaEl) return;
+        var b = blocks[curBlock];
+        pasteMetaEl.textContent = 'For ' + b.name + ': ' + b.h + ' rows down × ' + b.w + ' symbols across (' + b.count + ' cells).';
+      }
+      function escHtml(s){
+        return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      }
+      function showPasteReport(kind, html){
+        pasteReport.className = 'paste-report ' + kind;
+        pasteReport.innerHTML = html;
+        pasteReport.style.display = 'block';
+      }
+      function disarmPaste(){
+        pasteArmed = false;
+        if(pasteLoadBtn) pasteLoadBtn.textContent = 'Load pasted grid into the editor';
+        if(pasteArmTimer){ clearTimeout(pasteArmTimer); pasteArmTimer = null; }
+      }
+      pasteArea.addEventListener('input', disarmPaste);
+      pasteLoadBtn.addEventListener('click', function(){
+        var b = blocks[curBlock];
+        var lines = (pasteArea.value || '').replace(/\r\n?/g, '\n').split('\n')
+          .map(function(s){ return s.trim(); })
+          .filter(function(s){ return s.length > 0; });
+        if(!lines.length){
+          showPasteReport('bad', '<strong>Nothing to load yet.</strong> Paste ChatGPT\'s grid text into the box first — one row per line, symbols separated by spaces.');
+          return;
+        }
+        var rows = lines.map(function(line){
+          return line.split(/[\s,]+/).filter(function(t){ return t.length > 0; })
+            .map(function(t){ return t.toUpperCase(); });
+        });
+        var problems = [];
+        if(rows.length < b.h){
+          problems.push('Only ' + rows.length + ' row' + (rows.length === 1 ? '' : 's') + ' pasted — ' + b.name + ' needs ' + b.h + '. The ' + (b.h - rows.length) + ' missing row' + (b.h - rows.length === 1 ? '' : 's') + ' at the bottom stay empty.');
+        }
+        if(rows.length > b.h){
+          problems.push(rows.length + ' rows pasted — ' + b.name + ' has only ' + b.h + '. The extra ' + (rows.length - b.h) + ' row' + (rows.length - b.h === 1 ? '' : 's') + ' at the bottom were not loaded.');
+        }
+        var newCells = new Array(b.count).fill(null);
+        var placed = 0;
+        var unknown = [];
+        var rowsToUse = Math.min(rows.length, b.h);
+        for(var r = 0; r < rowsToUse; r++){
+          var toks = rows[r];
+          if(toks.length !== b.w){
+            problems.push('Row ' + (r + 1) + ' has ' + toks.length + ' symbol' + (toks.length === 1 ? '' : 's') + ' — ' + b.w + ' expected' + (toks.length < b.w ? '; the rest of that row stays empty.' : '; the extras were not loaded.'));
+          }
+          var colsToUse = Math.min(toks.length, b.w);
+          for(var c = 0; c < colsToUse; c++){
+            var li = symLookup[toks[c]];
+            if(li === undefined){
+              unknown.push({ r: r + 1, c: c + 1, tok: toks[c] });
+            } else {
+              newCells[r * b.w + c] = li;
+              placed++;
+            }
+          }
+        }
+        // Never wipe out hand-typed work on a single tap.
+        var existing = filledCount(getEntry(curBlock).cells);
+        if(existing > 0 && !pasteArmed){
+          pasteArmed = true;
+          pasteLoadBtn.textContent = 'Tap again to replace the ' + existing + ' cells already in ' + b.name;
+          pasteArmTimer = setTimeout(disarmPaste, 6000);
+          showPasteReport('warn', '<strong>' + b.name + ' already has ' + existing + ' filled cells.</strong> Tap the button again to replace them with the pasted grid — Undo afterwards can still bring the old grid back.');
+          return;
+        }
+        disarmPaste();
+        undoStack.push({ all: true, prev: getEntry(curBlock).cells.slice() });
+        entryState[curBlock].cells = newCells;
+        renderGrid();
+        setCursor(firstEmptyFrom(newCells, 0));
+        undoBtn.disabled = false;
+        disarmClear();
+        renderTally();
+        touchGridSave();
+        var items = problems.slice();
+        if(unknown.length){
+          var list = unknown.slice(0, 24).map(function(u){
+            return 'row ' + u.r + ', column ' + u.c + ': “' + escHtml(u.tok) + '”';
+          }).join(' · ');
+          if(unknown.length > 24) list += ' · …and ' + (unknown.length - 24) + ' more';
+          items.push('<strong>' + unknown.length + ' unrecognized symbol' + (unknown.length === 1 ? '' : 's') + '</strong> — not in your legend, so those cells were left empty rather than guessed: ' + list + '.');
+        }
+        if(items.length){
+          showPasteReport('warn',
+            '<strong>Loaded ' + placed + ' of ' + b.count + ' cells into ' + b.name + '</strong> — but check these first:' +
+            '<ul>' + items.map(function(t){ return '<li>' + t + '</li>'; }).join('') + '</ul>' +
+            '<p style="margin:8px 0 0">Fix any cell by tapping it in the grid below, then tap <strong>Save section</strong>. The tally under the grid already reflects exactly what was loaded, biggest colour first.</p>');
+        } else {
+          showPasteReport('ok',
+            '<strong>✓ Loaded all ' + placed + ' cells into ' + b.name + '</strong> — ' + b.h + ' rows × ' + b.w + ' across, and every symbol matched your legend. Check the grid below, fix any cell by tapping it, then tap <strong>Save section</strong>.');
+        }
+      });
+
       buildPicker();
       updatePicker();
+      restoreGrids();
+      rebuildCountsStore();
       syncEntryFromBlock(selected);
       select(selected, false);
 
