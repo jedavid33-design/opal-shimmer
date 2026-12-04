@@ -238,6 +238,12 @@
       .paint-done-banner{background:var(--teal-soft);color:var(--teal-dark);border-radius:12px;padding:14px 16px;font-weight:700;margin-top:14px}
 
       @media (prefers-reduced-motion: reduce){*{transition:none !important}}
+      /* ---- Tab bar (one tool per screen) ---- */
+      .tab-panel[hidden]{display:none !important}
+      #tabbar{position:fixed;left:0;right:0;bottom:0;z-index:50;display:flex;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);box-shadow:0 -4px 18px rgba(0,0,0,.08)}
+      #tabbar button{flex:1;background:none;border:none;padding:12px 4px 10px;font:inherit;font-weight:700;font-size:1rem;color:var(--ink2);cursor:pointer;min-height:58px}
+      #tabbar button[aria-pressed="true"]{color:var(--teal-dark);box-shadow:inset 0 3px 0 var(--teal)}
+      footer{margin-bottom:86px}
     </style>
   </head>
   <body>
@@ -267,7 +273,7 @@
         <p class="progress-note" id="etaLine">At your current pace, the remaining 8,866 diamonds come to roughly <strong>42 more hours</strong> of painting — about 52½ hours total for the finished piece.</p>
       </div>
 
-      <section class="timer-card" id="timer" aria-label="Project timer">
+      <section class="timer-card tab-panel" id="timer" data-panel="timer" aria-label="Project timer" hidden>
         <div class="timer-head">
           <h2>Painting timer</h2>
           <span class="timer-pill" id="timerPill">Not started</span>
@@ -305,7 +311,7 @@
         <div class="session-list" id="sectionTimesList"></div>
       </section>
 
-      <div class="layout">
+      <div class="layout tab-panel" data-panel="map">
         <div class="panel">
           <div class="map-head">
             <h2>Canvas map</h2>
@@ -343,7 +349,7 @@
         </div>
       </div>
 
-      <section class="block" id="symbol-entry">
+      <section class="block tab-panel" id="symbol-entry" data-panel="type" hidden>
         <h2>Type in a section, symbol by symbol ⌨</h2>
         <p class="lede">No more lining up grids over photos. Uncover a section, then type its symbols in here — left to right, top to bottom, exactly the way they sit on the canvas. Pick a symbol and tap it once for every cell that holds it; the ringed cell is always the next one to fill. The count builds itself as you go, biggest colour first. Or skip the tapping: paste in a whole grid that ChatGPT transcribed from your photo. Either way, tap <strong>Save section</strong> and the grid is kept on this device — partially filled is fine — ready to reopen, check and finish later.</p>
 
@@ -410,7 +416,7 @@
         </div>
       </section>
 
-      <section class="block" id="painting-mode">
+      <section class="block tab-panel" id="painting-mode" data-panel="paint" hidden>
         <h2>Paint it — one colour at a time 💎</h2>
         <p class="lede">This is the actual diamond workflow. Once a section is typed in above, its colours line up here biggest pile first. You get one colour on a big card — symbol, DMC number, and exactly how many diamonds to place — then tap Next and the next colour appears. No counting, no hunting back through a list: just place what's on the card. Start the timer above (or with the button on the card) and it runs while you work.</p>
 
@@ -502,7 +508,7 @@
 
       <footer>
         One thing still to confirm when the canvas is in front of you: count the short edge — if it reads 88 across, the 126 × 88 orientation above is locked in. Section marks made on this page are for planning the order of work.
-        <div id="buildLine" style="margin-top:8px;font-size:.8rem;opacity:.75">Build 2026-12-04 · done-save fix</div>
+        <div id="buildLine" style="margin-top:8px;font-size:.8rem;opacity:.75">Build 2026-12-04 · tabs</div>
       </footer>
     </div>
 
@@ -512,7 +518,7 @@
       // the site updates. On load, compare this build's id against the
       // no-store version file; if they differ, reload once to pick up the
       // fresh page (guarded so a stubborn cache cannot loop the reload).
-      var BUILD_ID = '2026-12-04-donefix';
+      var BUILD_ID = '2026-12-04-tabs';
       try {
         if (!sessionStorage.getItem('opal-shimmer-reloaded-for-build')) {
           fetch('version.txt', { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (t) {
@@ -1728,6 +1734,39 @@
         });
       }
 
+    </script>
+
+    <nav id="tabbar" aria-label="Shimmer tools">
+      <button type="button" data-tab="map" aria-pressed="true">🗺 Map</button>
+      <button type="button" data-tab="paint" aria-pressed="false">💎 Paint</button>
+      <button type="button" data-tab="type" aria-pressed="false">⌨ Type-in</button>
+      <button type="button" data-tab="timer" aria-pressed="false">⏱ Timer</button>
+    </nav>
+    <script>
+      // ---- Tabs: one tool per screen ----
+      (function () {
+        var TAB_KEY = 'opal-shimmer-tab-v1';
+        var btns = document.querySelectorAll('#tabbar [data-tab]');
+        var panels = document.querySelectorAll('[data-panel]');
+        function showTab(name, save) {
+          var found = false;
+          panels.forEach(function (p) {
+            var on = p.getAttribute('data-panel') === name;
+            if (on) found = true;
+            p.hidden = !on;
+          });
+          if (!found) name = 'map';
+          btns.forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-tab') === name ? 'true' : 'false'); });
+          if (save) { try { localStorage.setItem(TAB_KEY, name); } catch (e) {} }
+          window.scrollTo(0, 0);
+        }
+        btns.forEach(function (b) {
+          b.addEventListener('click', function () { showTab(b.getAttribute('data-tab'), true); });
+        });
+        var start = 'map';
+        try { start = localStorage.getItem(TAB_KEY) || 'map'; } catch (e) {}
+        showTab(start, false);
+      })();
     </script>
   </body>
 </html>
