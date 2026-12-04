@@ -529,8 +529,33 @@
         }
       }
 
+      // ---- Done-state persistence ----
+      // Done flags used to live only in this in-memory array, so a section
+      // marked done (on the map or by finishing it in painting mode) silently
+      // reverted on reload. They are now stored per block id on this device.
+      var DONE_STORE_KEY = 'opal-shimmer-done-v1';
+      function saveDone() {
+        try {
+          var ids = [];
+          blocks.forEach(function (b) { if (b.done) ids.push(b.id); });
+          localStorage.setItem(DONE_STORE_KEY, JSON.stringify(ids));
+        } catch (e) { /* storage unavailable: marks last for this session only */ }
+      }
+      function loadDone() {
+        var raw = null;
+        try { raw = localStorage.getItem(DONE_STORE_KEY); } catch (e) { raw = null; }
+        if (raw === null) return; // first run: keep the built-in starting state
+        var ids = null;
+        try { ids = JSON.parse(raw); } catch (e) { return; }
+        if (!Array.isArray(ids)) return;
+        blocks.forEach(function (b) { b.done = ids.indexOf(b.id) !== -1; });
+      }
+      loadDone();
+      var initialSelected = 4; // default: Section 3
+      for (var si = 0; si < blocks.length; si++) { if (!blocks[si].done) { initialSelected = si; break; } }
+
       var gridmap = document.getElementById('gridmap');
-      var selected = 4; // index of Section 3 — the next unworked block
+      var selected = initialSelected; // first unworked block in working order
 
       function nextIndex() {
         for (var i = 0; i < blocks.length; i++) if (!blocks[i].done) return i;
@@ -613,6 +638,7 @@
 
       document.getElementById('toggleBtn').addEventListener('click', function () {
         blocks[selected].done = !blocks[selected].done;
+        saveDone();
         select(selected, false);
       });
       document.getElementById('prevBtn').addEventListener('click', function () {
@@ -1540,6 +1566,7 @@
           timer.sectionTimes.push({ name: b.name + ' · finished in painting mode' + (s ? ' · ' + s.total + ' diamonds' : ''), sec: took });
         }
         blocks[paintState.blockIdx].done = true;
+        saveDone();
         select(paintState.blockIdx, false);
         paintState.finished = true;
         paintState.startLifetime = null;
