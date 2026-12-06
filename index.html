@@ -213,6 +213,14 @@
       .session-row b{font-variant-numeric:tabular-nums}
       .session-row span{color:var(--ink2);font-size:.9rem;text-align:right}
       .timer-subhead{font-size:.8rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ink2);margin:18px 0 0}
+      /* ---------- filling-now tracker ---------- */
+      .fill-now-card{border:1.5px solid var(--line);border-radius:16px;min-height:132px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px;text-align:center;color:#1c1710;margin-top:10px}
+      .fill-now-card .fn-sym{font-size:4.6rem;font-weight:800;line-height:1;text-shadow:0 0 6px rgba(255,255,255,.7)}
+      .fill-now-card .fn-dmc{font-size:1.2rem;font-weight:800;margin-top:2px}
+      .fill-now-card .fn-count{font-size:1rem;font-weight:600;margin-top:2px}
+      .fill-now-card.empty{background:var(--surface2);color:var(--ink2);border-style:dashed;font-weight:700;font-size:1.05rem}
+      #fillPicker .picker-chip[aria-pressed="true"]{outline:3.5px solid var(--ink);outline-offset:1px}
+      .fill-done{margin-top:10px}
       /* ---------- painting mode ---------- */
       .paint-card{border:1.5px solid var(--line);border-radius:16px;overflow:hidden;margin-top:14px}
       .paint-swatch{min-height:190px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:22px 16px;text-align:center;color:#1c1710}
@@ -421,7 +429,12 @@
         <p class="lede">This is the actual diamond workflow. Once a section is typed in above, its colours line up here biggest pile first. You get one colour on a big card — symbol, DMC number, and exactly how many diamonds to place — then tap Next and the next colour appears. No counting, no hunting back through a list: just place what's on the card. Start the timer above (or with the button on the card) and it runs while you work.</p>
 
         <div class="panel entry-panel">
-          <p class="step-label">1 · Which section are you painting?</p>
+          <p class="step-label">What I'm filling right now</p>
+          <div class="fill-now-card empty" id="fillNowCard">Tap your symbol below — it stays up big here until you switch, so your place is never lost.</div>
+          <div class="picker-grid" id="fillPicker" role="group" aria-label="Your 26 symbols — tap the one you are filling"></div>
+          <button class="btn fill-done" id="fillDoneBtn" type="button" style="display:none">✓ Done with this symbol</button>
+
+          <p class="step-label" style="margin-top:22px">1 · Which section are you painting?</p>
           <select class="big-select" id="paintSectionSelect" aria-label="Choose the section you are painting"></select>
           <p style="margin:8px 0 0;color:var(--ink2);font-size:.92rem" id="paintSectionMeta"></p>
 
@@ -518,7 +531,7 @@
       // the site updates. On load, compare this build's id against the
       // no-store version file; if they differ, reload once to pick up the
       // fresh page (guarded so a stubborn cache cannot loop the reload).
-      var BUILD_ID = '2026-12-04-tabs';
+      var BUILD_ID = '2026-12-06-fill';
       try {
         if (!sessionStorage.getItem('opal-shimmer-reloaded-for-build')) {
           fetch('version.txt', { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (t) {
@@ -1521,6 +1534,71 @@
         opt.textContent = b.name + (b.done ? ' — done' : '') + ' · ' + b.count + ' diamonds';
         paintSelect.appendChild(opt);
       });
+      // ---- What I'm filling right now ----
+      // Julie's place-keeper while painting: she taps the symbol she is
+      // placing and it stays up big (symbol + DMC, on the drill colour)
+      // until she switches or taps Done. Kept in local storage so closing
+      // the page never loses her place. If the section picked below has
+      // typed-in counts, it also says how many of this symbol it holds.
+      var FILL_KEY = 'opal-shimmer-fillnow-v1';
+      var fillNow = -1;
+      try {
+        var fv = parseInt(localStorage.getItem(FILL_KEY), 10);
+        if (isFinite(fv) && fv >= 0 && fv < legendRgb.length) fillNow = fv;
+      } catch (e) {}
+      var fillCard = document.getElementById('fillNowCard');
+      var fillDoneBtn = document.getElementById('fillDoneBtn');
+      function renderFillNow(){
+        document.querySelectorAll('#fillPicker .picker-chip').forEach(function(chip){
+          chip.setAttribute('aria-pressed', parseInt(chip.getAttribute('data-tool'), 10) === fillNow ? 'true' : 'false');
+        });
+        if (fillNow < 0) {
+          fillCard.className = 'fill-now-card empty';
+          fillCard.style.background = '';
+          fillCard.innerHTML = 'Tap your symbol below — it stays up big here until you switch, so your place is never lost.';
+          fillDoneBtn.style.display = 'none';
+          return;
+        }
+        var L = legendRgb[fillNow];
+        var line = '';
+        var s = paintCounts();
+        if (s) {
+          for (var i = 0; i < s.counts.length; i++) {
+            if (s.counts[i].sym === L.sym) { line = '<div class="fn-count">' + s.counts[i].count + ' of them in this section</div>'; break; }
+          }
+        }
+        fillCard.className = 'fill-now-card';
+        fillCard.style.background = L.hex;
+        fillCard.innerHTML = '<div class="fn-sym">' + L.sym + '</div><div class="fn-dmc">DMC ' + L.dmc + '</div>' + line;
+        fillDoneBtn.style.display = '';
+      }
+      (function buildFillPicker(){
+        var grid = document.getElementById('fillPicker');
+        legendRgb.forEach(function(L, li){
+          var chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'picker-chip';
+          chip.style.background = L.hex;
+          chip.setAttribute('data-tool', li);
+          chip.setAttribute('aria-pressed', 'false');
+          chip.setAttribute('aria-label', 'I am filling symbol ' + L.sym + ', DMC ' + L.dmc);
+          chip.innerHTML = L.sym + '<small>DMC ' + L.dmc + '</small>';
+          chip.addEventListener('click', function(){
+            fillNow = (fillNow === li) ? -1 : li;
+            try { localStorage.setItem(FILL_KEY, String(fillNow)); } catch (e) {}
+            renderFillNow();
+          });
+          grid.appendChild(chip);
+        });
+      })();
+      fillDoneBtn.addEventListener('click', function(){
+        fillNow = -1;
+        try { localStorage.setItem(FILL_KEY, '-1'); } catch (e) {}
+        renderFillNow();
+      });
+      paintSelect.addEventListener('change', function(){ renderFillNow(); });
+      renderFillNow();
+
       function paintCounts(){
         var s = countsStore[paintState.blockIdx];
         if(!s || !s.counts.length) return null;
