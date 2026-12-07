@@ -521,7 +521,7 @@
 
       <footer>
         One thing still to confirm when the canvas is in front of you: count the short edge — if it reads 88 across, the 126 × 88 orientation above is locked in. Section marks made on this page are for planning the order of work.
-        <div id="buildLine" style="margin-top:8px;font-size:.8rem;opacity:.75">Build 2026-12-04 · tabs</div>
+        <div id="buildLine" style="margin-top:8px;font-size:.8rem;opacity:.75">Build 2026-12-07 · timer days</div>
       </footer>
     </div>
 
@@ -531,7 +531,7 @@
       // the site updates. On load, compare this build's id against the
       // no-store version file; if they differ, reload once to pick up the
       // fresh page (guarded so a stubborn cache cannot loop the reload).
-      var BUILD_ID = '2026-12-06-fill';
+      var BUILD_ID = '2026-12-07-timer-days';
       try {
         if (!sessionStorage.getItem('opal-shimmer-reloaded-for-build')) {
           fetch('version.txt', { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (t) {
@@ -1317,7 +1317,8 @@
         running: false,
         lastStart: 0,        // Date.now() when the current run segment began
         bankedSec: 0,        // finished run segments of the current session
-        sessions: [],        // { label, sec }
+        sessionStart: 0,     // Date.now() when the current session first started (for "Today")
+        sessions: [],        // { label, sec, day: 'YYYY-MM-DD' local, endedAt }
         manualSec: 0,        // net manual correction applied to the project total
         sectionTimes: []     // { name, sec }
       };
@@ -1339,6 +1340,7 @@
             running: timer.running,
             lastStart: timer.lastStart,
             bankedSec: timer.bankedSec,
+            sessionStart: timer.sessionStart,
             sessions: timer.sessions,
             manualSec: timer.manualSec,
             sectionTimes: timer.sectionTimes,
@@ -1354,10 +1356,18 @@
           var saved = JSON.parse(raw);
           if (!saved || typeof saved !== 'object') return;
           if (typeof saved.bankedSec === 'number' && isFinite(saved.bankedSec) && saved.bankedSec >= 0) timer.bankedSec = saved.bankedSec;
+          if (typeof saved.sessionStart === 'number' && isFinite(saved.sessionStart) && saved.sessionStart > 0) timer.sessionStart = saved.sessionStart;
           if (typeof saved.manualSec === 'number' && isFinite(saved.manualSec)) timer.manualSec = saved.manualSec;
           if (Array.isArray(saved.sessions)) {
             timer.sessions = saved.sessions.filter(function (s) { return s && typeof s.sec === 'number' && isFinite(s.sec) && s.sec >= 0; })
-              .map(function (s) { return { label: String(s.label || 'Session'), sec: s.sec }; });
+              .map(function (s) {
+                var out = { label: String(s.label || 'Session'), sec: s.sec };
+                // Sessions saved before dates were recorded have no .day:
+                // they stay in the Whole Project total, never in Today.
+                if (typeof s.day === 'string' && s.day) out.day = s.day;
+                if (typeof s.endedAt === 'number' && isFinite(s.endedAt)) out.endedAt = s.endedAt;
+                return out;
+              });
           }
           if (Array.isArray(saved.sectionTimes)) {
             timer.sectionTimes = saved.sectionTimes.filter(function (s) { return s && typeof s.sec === 'number' && isFinite(s.sec) && s.sec >= 0; })
@@ -1367,6 +1377,8 @@
             timer.running = true;
             // Guard against a clock that moved backwards while away.
             timer.lastStart = Math.min(saved.lastStart, Date.now());
+            // A running session saved before sessionStart existed: fall back to its last start.
+            if (!timer.sessionStart) timer.sessionStart = timer.lastStart;
           } else {
             timer.running = false;
             timer.lastStart = 0;
@@ -1385,7 +1397,29 @@
         return BASELINE_SEC + loggedSec() + sessionElapsedSec() + timer.manualSec;
       }
       function todaySec(){
-        return loggedSec() + sessionElapsedSec() + Math.max(0, timer.manualSec);
+        // "Today" is only today's painting. Sessions logged on earlier days
+        // stay in the Whole Project total but never in Today, and sessions
+        // saved before dates were recorded (no .day) are treated the same
+        // way — their dates can't be recovered, so they count to the
+        // project only. Manual corrections are project-total adjustments,
+        // not today's painting, so they are not counted here either.
+        var today = new Date().toLocaleDateString('en-CA');
+        var s = timer.sessions.reduce(function(a, x){ return a + ((x.day === today) ? x.sec : 0); }, 0);
+        var cur = sessionElapsedSec();
+        if (cur > 0 && timer.sessionStart) {
+          var startDay = new Date(timer.sessionStart).toLocaleDateString('en-CA');
+          if (startDay === today) {
+            s += cur;
+          } else if (timer.running) {
+            // Session started on an earlier day and is still running:
+            // only the part since local midnight belongs to today.
+            var midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+            s += Math.max(0, (Date.now() - midnight.getTime()) / 1000);
+          }
+          // A paused session started on an earlier day counts 0 today;
+          // its time already sits in the Whole Project total.
+        }
+        return s;
       }
       function fmtClock(sec){
         sec = Math.max(0, Math.floor(sec));
@@ -1394,8 +1428,10 @@
       }
       function fmtHM(sec){
         sec = Math.max(0, Math.round(sec));
-        var h = Math.floor(sec / 3600), m = Math.round(sec % 3600 / 60);
-        if(m === 60){ h += 1; m = 0; }
+        var d = Math.floor(sec / 86400);
+        var h = Math.floor(sec % 86400 / 3600), m = Math.round(sec % 3600 / 60);
+        if(m === 60){ h += 1; m = 0; if(h === 24){ d += 1; h = 0; } }
+        if(d > 0) return d + ' d ' + h + ' h ' + m + ' m';
         if(h === 0) return m + ' m';
         return h + ' h ' + m + ' m';
       }
@@ -1422,6 +1458,9 @@
       }
       function timerStart(){
         if(timer.running) return;
+        // A fresh session (nothing banked yet) starts today; resuming a
+        // paused session keeps its original start day.
+        if(timer.bankedSec === 0 && !timer.sessionStart) timer.sessionStart = Date.now();
         timer.running = true;
         timer.lastStart = Date.now();
         saveTimerState(true);
@@ -1445,8 +1484,10 @@
         timerPause();
         var now = new Date();
         var label = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-        timer.sessions.push({ label: 'Session ' + (timer.sessions.length + 1) + ' · ended ' + label, sec: el });
+        var dayLabel = now.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        timer.sessions.push({ label: 'Session ' + (timer.sessions.length + 1) + ' · ' + dayLabel + ' ' + label, sec: el, day: now.toLocaleDateString('en-CA'), endedAt: now.getTime() });
         timer.bankedSec = 0;
+        timer.sessionStart = 0;
         saveTimerState(true);
         document.getElementById('timerNote').textContent = 'Session logged: ' + fmtHM(el) + '. It stays in your project total — start the timer again whenever you pick your pen back up.';
         renderSessions();
